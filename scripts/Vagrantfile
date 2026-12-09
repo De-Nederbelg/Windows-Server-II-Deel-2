@@ -1,0 +1,308 @@
+
+# Windows Server II - Vagrant template
+#  2026-2027
+# ------------------------------------
+#                                      
+# This is the Vagrantfile for the assignment of Windows Server II - 2026-2027. 
+# The setup consists of 3 Windows Server machines (no GUI) and 1 Windows 11 client.
+#
+# Use `vagrant up` to bring up the environment, 
+#   or `vagrant reload` to redeploy the environment after changing this file.
+#
+# You are allowed to modify this file as needed.
+# However, you are not allowed to use any other vagrant boxes than the ones used in this file:
+# - Windows Server 2025 core (no GUI): gusztavvargadr/windows-server-2025-standard-core
+# - Windows 11 Enterprise 25H2: gusztavvargadr/windows-11-25h2-enterprise
+# For both versions, the version is pinned - do not change this.
+# You can change the amount of vRAM and vCPU assigned to each VM if needed.
+# Each VM has 2 network interfaces:
+# - first adapter in (default) NAT mode, for internet access + vagrant
+# - second adapter connected to a (private) Host-Only network (no IP configuration done, this needs to be done by PowerShell!)
+# Use PowerShell scripts to configure the second NIC interfaces, 
+#   and to install and configure the required software.
+# You are allowed to add lines for automatic provisioning.
+
+# algemeen wachtwoord, instellen voor de eerste uitrol
+wachtwoord = 'Windows2026!'
+wachtwoord_args = ["-Wachtwoord", wachtwoord]
+
+# De bestandjes in .vagrant onthouden welke stappen al klaar zijn
+domein_aangemaakt = File.exist?(File.join(__dir__, ".vagrant", "server1-domein.txt"))
+beheer_voorbereid = domein_aangemaakt || File.exist?(File.join(__dir__, ".vagrant", "server1-beheer.txt"))
+uitrol_afgerond = File.exist?(File.join(__dir__, ".vagrant", "uitrol-klaar.txt"))
+
+Vagrant.require_version ">= 2.3.0"
+
+Vagrant.configure("2") do |config|
+  config.vm.communicator = "winrm"
+  config.winrm.transport = :negotiate
+
+  # Maak in elke VM een lokale map voor de scripts.
+  config.vm.provision "mappen", type: "shell", inline: <<-'PS'
+    $ErrorActionPreference = 'Stop'
+    New-Item -ItemType Directory -Path 'C:\WS2\Scripts' -Force | Out-Null
+  PS
+
+  # Server 1
+  config.vm.define "server1" do |server1|
+    # This is the base image for the VM - do not change this!
+    server1.vm.box = "gusztavvargadr/windows-server-2025-standard-core"
+    server1.vm.box_version = "2607.0.0"
+    # Connect the second adapter to an internal network, do not configure IP (the provided IP is just a place holder)
+    server1.vm.network "private_network", ip: "192.168.26.10", auto_config: false
+    # Set the host name of the VM
+    server1.vm.hostname = "server1"
+    # VirtualBox specific configuration
+    server1.vm.provider "virtualbox" do |vb|
+      # VirtualBox Display Name
+      vb.name = "server1"
+      # VirtualBox Group
+      vb.customize ["modifyvm", :id, "--groups", "/WS2"]
+      # 2GB vRAM
+      vb.memory = "2048"
+      # 2vCPU
+      vb.cpus = "2"
+    end
+
+    # eerst via WinRM, na de voorbereiding via SSH
+    # Zo kan Vagrant server1 ook tijdens en na de domeinpromotie blijven beheren.
+    server1.vm.communicator = beheer_voorbereid ? "winssh" : "winrm"
+    server1.winssh.shell = "powershell"
+    server1.winssh.insert_key = false
+
+    # scripts voor server1 en de firewall kopieren naar de VM
+    ["server1", "gedeeld"].each do |map|
+      Dir.glob(File.join(__dir__, "rollen", map, "*.ps1")).sort.each do |bestand|
+        naam = File.basename(bestand)
+        server1.vm.provision "kopie-#{File.basename(bestand, '.ps1')}", type: "file",
+          source: bestand, destination: "C:/WS2/Scripts/#{naam}"
+      end
+    end
+
+    # Script 04 maakt Administrator klaar voor de promotie.
+    # eerst lokaal aanmelden, na het afwerken met de domeinnaam
+    if beheer_voorbereid
+      server1.ssh.username = domein_aangemaakt ? 'WS26-MVV\Administrator' : 'Administrator'
+      server1.ssh.password = wachtwoord
+      server1.ssh.private_key_path = []
+    end
+
+    # Het vervolgscript start deze voorbereiding apart op
+    server1.vm.provision "basis", type: "shell", run: "never", args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      $ProgressPreference = 'SilentlyContinue'
+      & 'C:\WS2\Scripts\01-server1-netwerk.ps1'
+      & 'C:\WS2\Scripts\02-server1-ad-dns-installeren.ps1'
+      & 'C:\WS2\Scripts\03-server1-dns-voorbereiden.ps1'
+      & 'C:\WS2\Scripts\04-server1-beheer-voorbereiden.ps1' -Wachtwoord $Wachtwoord
+
+      # SSH starten en alleen de host via NAT laten verbinden
+      Set-Service -Name sshd -StartupType Automatic
+      Start-Service -Name sshd
+      if (-not (Get-NetFirewallRule -Name 'WS2-SSH-In' -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -Name 'WS2-SSH-In' -DisplayName 'Vagrant - SSH via NAT' -Enabled False | Out-Null
+      }
+      Set-NetFirewallRule -Name 'WS2-SSH-In' -Enabled True -Direction Inbound -Action Allow -Profile Any `
+        -Protocol TCP -LocalPort 22 -InterfaceAlias 'Ethernet' -RemoteAddress '10.0.2.2'
+    PS
+
+    # domein aanmaken, Vagrant herstart server1 daarna
+    server1.vm.provision "domeinpromotie", type: "shell", run: "never", reboot: true, args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      $ProgressPreference = 'SilentlyContinue'
+      & 'C:\WS2\Scripts\05-server1-domein-aanmaken.ps1' -Wachtwoord $Wachtwoord
+    PS
+
+    server1.vm.provision "afwerken", type: "shell", run: "never", args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      $ProgressPreference = 'SilentlyContinue'
+      # Eerst wachten tot AD klaar is, daarna pas DNS en de gebruikers afwerken.
+      $computer = Get-CimInstance Win32_ComputerSystem
+      if (-not $computer.PartOfDomain -or $computer.Domain -ne 'WS26-MVV.hogent' -or $computer.DomainRole -lt 4) {
+        throw 'Server1 is nog niet de verwachte domeincontroller.'
+      }
+      (Get-Service ADWS).WaitForStatus('Running', [TimeSpan]::FromMinutes(2))
+      & 'C:\WS2\Scripts\06-server1-dns-afwerken.ps1'
+      & 'C:\WS2\Scripts\07-server1-ous-gebruikers.ps1' -Wachtwoord $Wachtwoord
+      & 'C:\WS2\Scripts\09-server1-dns-zonetransfers.ps1'
+      & 'C:\WS2\Scripts\12-server1-iis-installeren.ps1'
+    PS
+
+    # dit kan pas nadat server3 DHCP en de CA heeft geinstalleerd
+    server1.vm.provision "ca-dhcp", type: "shell", run: "never", args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      $ProgressPreference = 'SilentlyContinue'
+      & 'C:\WS2\Scripts\16-server1-dhcp-autoriseren.ps1'
+      & 'C:\WS2\Scripts\19-server1-ca-vertrouwen-gpo.ps1' -Wachtwoord $Wachtwoord
+      & 'C:\WS2\Scripts\23-servers-firewall.ps1'
+    PS
+
+    # Firewall op het einde nog eens toepassen
+    server1.vm.provision "firewall", type: "shell", run: "never", inline: <<-'PS'
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\23-servers-firewall.ps1'
+    PS
+  end
+
+  # Server 2
+  config.vm.define "server2", autostart: uitrol_afgerond do |server2|
+    server2.vm.box = "gusztavvargadr/windows-server-2025-standard-core"
+    server2.vm.box_version = "2607.0.0"
+    server2.vm.network "private_network", ip: "192.168.26.20", auto_config: false
+    server2.vm.hostname = "server2"
+    server2.vm.provider "virtualbox" do |vb|
+      vb.name = "server2"
+      vb.customize ["modifyvm", :id, "--groups", "/WS2"]
+      vb.memory = "2048"
+      vb.cpus = "2"
+    end
+
+    # scripts voor server2 en de firewall kopieren
+    ["server2", "gedeeld"].each do |map|
+      Dir.glob(File.join(__dir__, "rollen", map, "*.ps1")).sort.each do |bestand|
+        naam = File.basename(bestand)
+        server2.vm.provision "kopie-#{File.basename(bestand, '.ps1')}", type: "file",
+          source: bestand, destination: "C:/WS2/Scripts/#{naam}"
+      end
+    end
+    server2.vm.provision "lid", type: "shell", reboot: true, args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\08-server2-netwerk.ps1'
+      & 'C:\WS2\Scripts\10-server2-dns-installeren.ps1'
+      & 'C:\WS2\Scripts\11-server2-domein-toevoegen.ps1' -Wachtwoord $Wachtwoord
+    PS
+    server2.vm.provision "afwerken", type: "shell", inline: <<-'PS'
+      $ErrorActionPreference = 'Stop'
+      & gpupdate.exe /target:computer /force /wait:60
+      if ($LASTEXITCODE -ne 0) { throw 'Groepsbeleid op server2 kon niet worden bijgewerkt.' }
+      & 'C:\WS2\Scripts\23-servers-firewall.ps1'
+    PS
+
+    # Firewall op het einde nog eens toepassen
+    server2.vm.provision "firewall", type: "shell", run: "never", inline: <<-'PS'
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\23-servers-firewall.ps1'
+    PS
+  end
+
+  # Server 3
+  config.vm.define "server3", autostart: uitrol_afgerond do |server3|
+    server3.vm.box = "gusztavvargadr/windows-server-2025-standard-core"
+    server3.vm.box_version = "2607.0.0"
+    server3.vm.network "private_network", ip: "192.168.26.30", auto_config: false
+    server3.vm.hostname = "server3"
+    server3.vm.provider "virtualbox" do |vb|
+      vb.name = "server3"
+      vb.customize ["modifyvm", :id, "--groups", "/WS2"]
+      vb.memory = "2048"
+      vb.cpus = "2"
+    end
+
+    # Kopieer de scripts voor server3 en de firewall.
+    ["server3", "gedeeld"].each do |map|
+      Dir.glob(File.join(__dir__, "rollen", map, "*.ps1")).sort.each do |bestand|
+        naam = File.basename(bestand)
+        server3.vm.provision "kopie-#{File.basename(bestand, '.ps1')}", type: "file",
+          source: bestand, destination: "C:/WS2/Scripts/#{naam}"
+      end
+    end
+    server3.vm.provision "lid", type: "shell", reboot: true, args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\13-server3-netwerk.ps1'
+      & 'C:\WS2\Scripts\14-server3-domein-toevoegen.ps1' -Wachtwoord $Wachtwoord
+    PS
+    server3.vm.provision "rollen", type: "shell", args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\15-server3-dhcp-installeren.ps1'
+      & 'C:\WS2\Scripts\17-server3-ca-installeren.ps1' -Wachtwoord $Wachtwoord
+      & 'C:\WS2\Scripts\18-server3-web-enrollment.ps1' -Wachtwoord $Wachtwoord
+      & 'C:\WS2\Scripts\23-servers-firewall.ps1'
+    PS
+    server3.vm.provision "beleid", type: "shell", run: "never", inline: <<-'PS'
+      $ErrorActionPreference = 'Stop'
+      Restart-Service DHCPServer
+      & gpupdate.exe /target:computer /force /wait:60
+      if ($LASTEXITCODE -ne 0) { throw 'Groepsbeleid op server3 kon niet worden bijgewerkt.' }
+    PS
+
+    # Firewall op het einde nog eens toepassen
+    server3.vm.provision "firewall", type: "shell", run: "never", inline: <<-'PS'
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\23-servers-firewall.ps1'
+    PS
+  end
+
+  # Client
+  config.vm.define "client", autostart: uitrol_afgerond do |client|
+    client.vm.box = "gusztavvargadr/windows-11-25h2-enterprise"
+    client.vm.box_version = "2607.1.0"
+    client.vm.network "private_network", ip: "192.168.26.40", auto_config: false
+    client.vm.hostname = "client"
+    client.vm.provider "virtualbox" do |vb|
+      vb.name = "client"
+      vb.customize ["modifyvm", :id, "--groups", "/WS2"]
+      vb.memory = "2048"
+      vb.cpus = "2"
+    end
+
+    # alleen de scripts voor de client kopieren
+    Dir.glob(File.join(__dir__, "rollen", "client", "*.ps1")).sort.each do |bestand|
+      naam = File.basename(bestand)
+      client.vm.provision "kopie-#{File.basename(bestand, '.ps1')}", type: "file",
+        source: bestand, destination: "C:/WS2/Scripts/#{naam}"
+    end
+    client.vm.provision "lid", type: "shell", reboot: true, args: wachtwoord_args, inline: <<-'PS'
+      param([string]$Wachtwoord)
+
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\20-client-netwerk.ps1'
+      & ipconfig.exe /renew 'Ethernet 2'
+      $lease = Get-NetIPAddress -InterfaceAlias 'Ethernet 2' -AddressFamily IPv4 |
+        Where-Object { $_.PrefixOrigin -eq 'Dhcp' -and $_.IPAddress -like '192.168.26.*' }
+      if (-not $lease) { throw 'Nog geen interne DHCP-lease. Controleer DHCP op server3 en herhaal de clientprovisioning.' }
+      & 'C:\WS2\Scripts\21-client-domein-toevoegen.ps1' -Wachtwoord $Wachtwoord
+    PS
+    client.vm.provision "beleid", type: "shell", inline: <<-'PS'
+      $ErrorActionPreference = 'Stop'
+      & gpupdate.exe /target:computer /force /wait:60
+      if ($LASTEXITCODE -ne 0) { throw 'Groepsbeleid op de client kon niet worden bijgewerkt.' }
+    PS
+    # de vijf RSAT-beheertools installeren, dit gebeurt als laatste
+    client.vm.provision "rsat", type: "shell", run: "never", inline: <<-'PS'
+      $ErrorActionPreference = 'Stop'
+      & 'C:\WS2\Scripts\22-client-rsat-installeren.ps1'
+    PS
+  end
+  # Is Hyper-V volledig uitgeschakeld, maar krijg je nog steeds timeouts bij uitrollen van de client?
+  # De timeout hieronder is 1800 seconden (30 minuten), zodat de Windows-VM tijd krijgt om op te starten.
+  config.vm.boot_timeout = 1800
+
+  # Na vagrant up start het vervolgscript automatisch.
+  # De variabele voorkomt dat het vervolg zichzelf opnieuw start
+  # Met --no-provision starten de VMs zonder de installatie opnieuw uit te voeren.
+  if ENV["WS2_VERVOLG_ACTIEF"] != "1" &&
+     !File.exist?(File.join(__dir__, ".vagrant", "uitrol-klaar.txt")) &&
+     !ARGV.include?("--no-provision")
+    config.trigger.after :up, type: :command do |trigger|
+      # voorkomt een onterechte waarschuwing in Vagrant 2.4.9
+      trigger.instance_variable_set(:@command, "up")
+
+      trigger.info = "Server1 is aangemaakt. De verdere uitrol start automatisch."
+      trigger.run = { path: "Vervolg-Uitrol.ps1" }
+    end
+  end
+end
