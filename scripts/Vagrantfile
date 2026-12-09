@@ -203,6 +203,7 @@ Vagrant.configure("2") do |config|
     server3.vm.hostname = "server3"
     server3.vm.provider "virtualbox" do |vb|
       vb.name = "server3"
+      vb.customize ["modifyvm", :id, "--natnet1", "10.0.3.0/24"]
       vb.customize ["modifyvm", :id, "--groups", "/WS2"]
       vb.memory = "2048"
       vb.cpus = "2"
