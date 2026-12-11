@@ -275,3 +275,202 @@ resultaat S: SQLData Healthy.
 Hier gestopt, Windows Failover Cluster klaar. Volgende stap SQL Server 2025 Evaluation installeren als FCI.
 
 keuze FCI: dezelfde SQL-instantie, databank en logins op gedeelde opslag. De SQL-rol kan overgenomen worden door server2 of server3.
+
+------------------
+
+volgende sessie: VM's opgestart met --no-provision (server1 volgende keer eerst opstarten voor AD en iSCSI).
+
+op client Failover Cluster Manager > Connect to Cluster > SQLCL.WS26-MVV.hogent
+Nodes beide Up, Witness online. SQLData stond offline, via Bring Online opnieuw online gezet.
+
+op client dsa.msc > OU Gebruikers > New User: svc_sql (First name SQL). User must change password at next logon uitgevinkt. Wachtwoord gekozen zonder SQL in de naam.
+
+op host:
+vagrant powershell server2 -c "Get-Volume | Format-Table DriveLetter,FileSystemLabel,DriveType,HealthStatus,SizeRemaining"
+
+S: SQLData Healthy.
+
+voor de ISO beide nodes afgesloten (server1 en client bleven aan):
+vagrant halt server3
+vagrant halt server2
+
+in VirtualBox bij server2 en server3 Settings > Storage > SATA-controller > Add Optical Drive, dezelfde SQL Server 2025 Evaluation-ISO gekoppeld.
+
+vagrant up server2 --no-provision
+vagrant up server3 --no-provision
+
+op server2 had de ISO ook letter D (zelfde als Witness). Daarom dvd-stations op beide nodes naar R: gezet:
+
+vagrant powershell server2 -c "Get-CimInstance Win32_Volume -Filter 'DriveType=5' | Where-Object Label -eq 'SQLServer2025' | Set-CimInstance -Property @{DriveLetter='R:'} -ErrorAction Stop"
+vagrant powershell server3 -c "Get-CimInstance Win32_Volume -Filter 'DriveType=5' | Where-Object Label -eq 'SQLServer2025' | Set-CimInstance -Property @{DriveLetter='R:'} -ErrorAction Stop"
+
+check:
+vagrant powershell server2 -c "Get-Volume | Format-Table DriveLetter,FileSystemLabel,DriveType"
+vagrant powershell server3 -c "Test-Path 'R:\setup.exe'"
+
+server2: R SQLServer2025, D Witness, S SQLData. server3: True.
+
+------------------
+
+op host SQL FCI installatiescript geupload naar server2:
+
+vagrant upload Install-SQLFCI-node1.ps1 C:/Install-SQLFCI-node1.ps1 server2
+
+via VirtualBox console aanmelden op server2 als WS26-MVV\Administrator (ESC > Other user).
+
+Bij het aanmelden problemen met het wachtwoord. Het toetsenbord van het aanmeldscherm stond op US QWERTY (00000409). Via de host aangepast naar Belgische AZERTY:
+
+vagrant powershell server2 -c "Get-ItemProperty 'Registry::HKEY_USERS\.DEFAULT\Keyboard Layout\Preload' | Select-Object '1'"
+vagrant powershell server2 -c "Set-ItemProperty -Path 'Registry::HKEY_USERS\.DEFAULT\Keyboard Layout\Preload' -Name '1' -Value '00000813' -ErrorAction Stop"
+
+inloggen gelukt. SConfig optie 15 en whoami: ws26-mvv\administrator
+
+powershell -File C:\Install-SQLFCI-node1.ps1
+
+Eerste poging gestopt door controle in script: S:\ was niet beschikbaar. SQL Setup was nog niet gestart.
+
+op client Failover Cluster Manager > Storage > Disks: SQLData Online, Owner Node server2. Witness Online op server3.
+
+op host check:
+
+vagrant powershell server2 -c "Test-Path 'S:\'"
+vagrant powershell server2 -c "Get-CimInstance Win32_Volume | Where-Object Label -eq 'SQLData' | Format-Table DriveLetter,Label,Capacity"
+
+resultaat True, S: SQLData (20 GB). Klaar om het installatiescript opnieuw te starten op server2.
+
+------------------
+
+SQL Setup gestart op server2 met Install-SQLFCI-node1.ps1.
+Setup gestopt met exitcode -2068578302 (0x84b40002), The network address is invalid bij controle van netwerknaam SQLFCI.
+
+Microsoft beschrijft deze fout bij de controle via NetServerGetInfo:
+https://techcommunity.microsoft.com/blog/sqlserversupport/the-given-network-name-is-unusable-because-there-was-a-failure-trying-to-determi/318661
+
+op host:
+vagrant powershell server2 -c "nslookup SQLFCI.WS26-MVV.hogent 192.168.26.10"
+vagrant powershell server2 -c "Get-CimInstance Win32_SystemDriver | Where-Object Name -like 'VBox*' | Format-Table Name,State,StartMode"
+
+DNS: Non-existent domain (correct, SQLFCI bestaat nog niet). VBoxSF Running, StartMode System.
+
+op server2:
+net view \\SQLFCI
+
+System error 53 (correct).
+
+via de host testscript geupload:
+vagrant upload Test-SQLFCIName.ps1 C:/Test-SQLFCIName.ps1 server2
+
+op server2 als domeinbeheerder:
+powershell -File C:\Test-SQLFCIName.ps1
+
+NetServerGetInfo: SQLFCI gaf 53, maar \\SQLFCI gaf 1707. ProviderOrder begon met VBoxSF. SQL Setup had de juiste naam SQLFCI en het juiste IP 192.168.26.51 op Intern.
+
+op server2 alleen Shared Folders-driver gestopt:
+sc.exe stop VBoxSF
+
+resultaat: STOPPED, exitcode 0.
+
+powershell -File C:\Test-SQLFCIName.ps1
+
+nu alle naamcontroles 53, ook \\SQLFCI. De oorzaak was dus VBoxSF. De gedeelde map is tijdelijk niet bereikbaar, maar het installatiescript staat op C: en de ISO op R:. Geen herstart, Guest Additions niet verwijderd en Vagrantfile niet aangepast.
+
+Laat VBoxSF gestopt tijdens de volgende SQL Setup-poging. StartMode is niet gewijzigd.
+
+------------------
+
+op server2 opnieuw SQL Setup gestart terwijl VBoxSF gestopt was:
+powershell -File C:\Install-SQLFCI-node1.ps1
+
+Setup result: 0 (geslaagd).
+
+op client Failover Cluster Manager > Roles: SQL Server (MSSQLSERVER) Running op server2.
+
+Eerste SQL FCI-node klaar. SQL Server-naam SQLFCI, IP 192.168.26.51. Nog geen SQL-failover naar server3 tot AddNode uitgevoerd is.
+
+Volgende stap: controleren of VBoxSF terug draait op server2 en AddNode uitvoeren op server3.
+
+------------------
+
+server3 toevoegen aan bestaande SQL-instantie via AddNode.
+
+op host:
+vagrant upload Install-SQLFCI-node2.ps1 C:/Install-SQLFCI-node2.ps1 server3
+
+op server3 ingelogd als domeinbeheerder, SConfig optie 15:
+powershell -File C:\Install-SQLFCI-node2.ps1
+
+wachtwoord van svc_sql ingevuld (zelfde serviceaccount als server2). SQLData bleef op server2. Setup result: 0, SQL Setup exitcode: 0.
+
+op client Failover Cluster Manager > Roles > SQL Server (MSSQLSERVER) > Move > Select Node > server3.
+Resultaat: Running op server3. SQL-rol daarna terug actief op server2.
+
+------------------
+
+2.2 afwerken met SSMS op client.
+
+op client:
+Resolve-DnsName SQLFCI.WS26-MVV.hogent -Type A
+Test-NetConnection SQLFCI.WS26-MVV.hogent -Port 1433
+
+DNS correct: 192.168.26.51. Ping True, TCP False.
+
+op host:
+vagrant powershell server2 -c "Get-NetTCPConnection -State Listen -LocalPort 1433 -ErrorAction SilentlyContinue | Format-Table LocalAddress,LocalPort"
+vagrant powershell server3 -c "Get-NetTCPConnection -State Listen -LocalPort 1433 -ErrorAction SilentlyContinue | Format-Table LocalAddress,LocalPort"
+
+server2 luistert op 192.168.26.51:1433, server3 niet (passieve node).
+
+firewallregels toegevoegd op beide nodes, enkel SQL virtueel IP en intern netwerk:
+vagrant powershell server2 -c "New-NetFirewallRule -Name 'WS2-D2-SQL' -DisplayName 'Deel 2 SQL Server' -Group WS2 -Direction Inbound -Action Allow -Protocol TCP -LocalPort 1433 -LocalAddress 192.168.26.51 -RemoteAddress 192.168.26.0/24 -InterfaceAlias 'Ethernet 2'"
+vagrant powershell server3 -c "New-NetFirewallRule -Name 'WS2-D2-SQL' -DisplayName 'Deel 2 SQL Server' -Group WS2 -Direction Inbound -Action Allow -Protocol TCP -LocalPort 1433 -LocalAddress 192.168.26.51 -RemoteAddress 192.168.26.0/24 -InterfaceAlias 'Ethernet 2'"
+
+beide regels Enabled, Action Allow, PersistentStore.
+
+host gebruikt niet de DNS van het domein, dus test uitgevoerd vanuit client:
+vagrant powershell client -c "Test-NetConnection SQLFCI.WS26-MVV.hogent -Port 1433"
+
+TcpTestSucceeded True, RemoteAddress 192.168.26.51, SourceAddress 192.168.26.101.
+
+SSMS nog te installeren en beide authenticatiemethoden testen. Client heeft momenteel 2 GB RAM; voorlopig geen resourcewijziging.
+
+------------------
+
+SSMS installeren op client (2 GB RAM behouden).
+
+via browser op client gedownload:
+https://aka.ms/ssms/22/release/vs_SSMS.exe
+
+vs_SSMS.exe geopend > Visual Studio Installer. Hybrid and Migration uitgevinkt, geen optionele workloads. Alleen SSMS Core Components, Install while downloading > Install.
+
+SQL Server Management Studio 22 (22.13.0) succesvol geinstalleerd. Launch.
+
+verbinding:
+Server name: SQLFCI.WS26-MVV.hogent
+Authentication: Windows Authentication (WS26-MVV\Administrator)
+Encryption: Mandatory
+
+eerste verbinding gaf certificaatwaarschuwing (certificate chain was issued by an authority that is not trusted). Trust server certificate aangevinkt op deze labo-verbinding; geen serverinstellingen gewijzigd. Verbinding gelukt.
+
+New Query:
+SELECT SERVERPROPERTY('MachineName') AS Clusternaam,
+       SERVERPROPERTY('ComputerNamePhysicalNetBIOS') AS ActieveNode,
+       ORIGINAL_LOGIN() AS IngelogdAls;
+
+resultaat: SQLFCI | SERVER2 | WS26-MVV\Administrator
+
+ook verbinding via SQL Server Authentication, login sa en Trust server certificate aangevinkt. Dezelfde query op sa-verbinding:
+SQLFCI | SERVER2 | sa
+
+op client Failover Cluster Manager > Roles > SQL Server (MSSQLSERVER) > Move > Select Node > server3.
+
+terug in SSMS beide queries opnieuw uitgevoerd:
+SQLFCI | SERVER3 | WS26-MVV\Administrator
+SQLFCI | SERVER3 | sa
+
+Beide authenticatiemethoden werken op beide nodes via dezelfde SQL-clusternaam. Geplande failover geslaagd.
+
+2.2 volledig afgerond (11/12/2026).
+
+Voor afsluiten nog controleren of VBoxSF op server2 terug draait (sc.exe query VBoxSF; indien STOPPED: sc.exe start VBoxSF).
+
+Volgende sessie: 2.3 (webapplicatie, databank en app-login, IIS HTTPS met certificaat van de CA), daarna volledige uitvaltests en demo volgens checklist.
