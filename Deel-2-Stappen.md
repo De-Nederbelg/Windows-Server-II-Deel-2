@@ -474,3 +474,39 @@ Beide authenticatiemethoden werken op beide nodes via dezelfde SQL-clusternaam. 
 Voor afsluiten nog controleren of VBoxSF op server2 terug draait (sc.exe query VBoxSF; indien STOPPED: sc.exe start VBoxSF).
 
 Volgende sessie: 2.3 (webapplicatie, databank en app-login, IIS HTTPS met certificaat van de CA), daarna volledige uitvaltests en demo volgens checklist.
+
+------------------
+
+Controle voor afsluiten (11/12/2026):
+vagrant powershell server2 -c "sc.exe query VBoxSF"
+STATE: 4 RUNNING, beide exit codes 0. VBoxSF draait dus opnieuw; de tijdelijke stop voor de eerste SQL-installatie is opgeheven. Geen wijziging aan de startup mode of Vagrantfile nodig.
+
+2.2 is klaar. Laatste SSMS-tests tonen SQLFCI op SERVER3, server2 is de passieve node.
+
+Afsluitvolgorde (nog uit te voeren):
+SSMS en Failover Cluster Manager sluiten op de client. Op de host steeds een commando tegelijk en wachten tot de VM volledig is afgesloten:
+vagrant halt client
+vagrant halt server2
+vagrant halt server3
+vagrant halt server1
+vagrant status
+
+Geen --force gebruiken. Bij fouten stoppen en controleren, niet verder afsluiten zolang de voorgaande VM nog draait. Server1 (AD, DNS en iSCSI target) als laatste zodat de cluster zijn gedeelde schijven nog kan gebruiken tijdens het afsluiten. Alle vier moeten poweroff zijn.
+
+Volgende sessie op host in de scripts-map, steeds wachten tot de vorige VM ready is:
+vagrant up server1 --no-provision
+vagrant up server3 --no-provision
+vagrant up server2 --no-provision
+vagrant up client --no-provision
+
+Server1 eerst klaar laten komen. Daarna op de client Failover Cluster Manager controleren (beide nodes Up, SQL Server-rol Running, Witness en SQLData Online) en SSMS opnieuw verbinden met SQLFCI.WS26-MVV.hogent. Dan verder met 2.3. Geen bestaande snapshots terugzetten of provisioning opnieuw uitvoeren.
+
+Afsluiting bevestigd (11/12/2026): client, server2, server3 en server1 in de voorgestelde volgorde afgesloten. Bij de drie servers werd Attempting graceful shutdown of VM... getoond, geen foutmeldingen of geforceerde afsluiting in de output.
+
+vagrant status:
+server1    poweroff (virtualbox)
+server2    poweroff (virtualbox)
+server3    poweroff (virtualbox)
+client     poweroff (virtualbox)
+
+Alle VM's zijn uit. 2.2 afgerond, volgende sessie starten volgens bovenstaande volgorde en verder met 2.3.
