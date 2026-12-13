@@ -18,7 +18,6 @@ Laat VirtualBox Manager en PowerShell open. Laat server1 en de client tijdens de
 **Client.** Meld je aan als `WS26-MVV\Administrator`. Zet deze vensters vooraf klaar (Win + R).
 
 - `cluadmin.msc` → **Connect to Cluster** → `SQLCL.WS26-MVV.hogent`. Controleer **Nodes** (beide Up) en **Storage → Disks** (beide Online). Zet indien nodig bij **Roles → SQL Server (MSSQLSERVER) → Move → Select Node** de SQL-rol op server2. Controleer bij de SQL-rol **Properties → Failover** of **Prevent failback** aanstaat.
-- Windows PowerShell als administrator → test `Get-ClusterQuorum -Cluster SQLCL` en zet het commando klaar.
 - `dnsmgmt.msc` → verbind met server1 → **Forward Lookup Zones → WS26-MVV.hogent**. Zet de A-records SQLCL (.50) en SQLFCI (.51) in beeld.
 - `dhcpmgmt.msc` → server3 → **IPv4 → Scope → Address Pool** (.100–.200).
 - `certsrv.msc` → rechtsklik **Certification Authority (Local) → Retarget Certification Authority → Another computer** → `server3.WS26-MVV.hogent` → **WS26-MVV-CA → Issued Certificates** → aanvraag 3.
@@ -46,9 +45,9 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 ### 1. Introductie (0:00)
 
-*Toon de vier VM's in VirtualBox Manager en leg je opstelling uit.*
+*Toon de vier VM's in VirtualBox Manager en wijs de servers aan.*
 
-> Dit is de demo van Matthew van Vught voor deel 2. Vanop de client surf ik naar mijn IIS-website op server 1. Die verbindt via SQLFCI met server 2 of 3.
+> Dit is de demo van Matthew van Vught voor deel 2. Op server 1 draait IIS en daar staat de gedeelde opslag. Server 2 en 3 vormen het SQL-cluster. De website en SSMS op de client verbinden via SQLFCI.
 
 *Keuze voor FCI en waarom.*
 
@@ -56,41 +55,37 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 *Installatie en configuratie van het SQL-cluster.*
 
-> Op server 1 heb ik de gedeelde iSCSI-opslag gemaakt. Daarna installeerde ik Failover Clustering op beide nodes en maakte ik SQLCL aan. Met de ISO van SQL Server 2025 Evaluation installeerde ik via PowerShell de FCI op server 2. Server 3 voegde ik toe via AddNode.
+> Ik maakte de gedeelde schijven via iSCSI en installeerde Failover Clustering op beide nodes. Daarna maakte ik SQLCL aan. Met de SQL Server 2025 Evaluation-ISO installeerde ik de FCI op server 2. Server 3 voegde ik toe via AddNode.
 
-### 2. Quorum/witness (0:43)
+### 2. Quorum/witness (0:48)
 
-*Ga naar PowerShell op de client.*
+*Open Failover Cluster Manager op de client → SQLCL.*
 
-> Voor quorum heb ik een meerderheid van de stemmen nodig. Beide nodes hebben een stem en de witness ook. Valt één node uit, dan hebben we met de witness nog twee van de drie stemmen.
+> Voor quorum heb ik een meerderheid nodig. De twee nodes en de witness hebben hier elk één stem. Valt een node uit, dan blijven er twee van de drie stemmen over.
 
-*Voer uit en wijs bij de uitvoer de witness Cluster Disk 2 aan.*
+*Ga naar Storage → Disks. Toon Cluster Disk 2 (Disk Witness in Quorum, 1 GB) en SQLData (20 GB), beide Online.*
 
-```powershell
-Get-ClusterQuorum -Cluster SQLCL
-```
+> Hier gebruik ik de schijf van één gigabyte als witness.
 
-> Hier zie je dat Cluster Disk 2 mijn witness is.
+### 3. Windows Failover Cluster (1:06)
 
-### 3. Windows Failover Cluster (1:05)
+*Klik in dezelfde Failover Cluster Manager op Nodes.*
 
-*Open Failover Cluster Manager op de client → Nodes.*
-
-> Hier op de client staan beide nodes op Up.
+> Hier in Failover Cluster Manager staan beide nodes op Up.
 
 *DNS Manager → wijs SQLCL (192.168.26.50) en SQLFCI (192.168.26.51) aan. DHCP → Address Pool (192.168.26.100–192.168.26.200).*
 
 > Hier zie je de vaste IP-adressen van SQLCL en SQLFCI. Die liggen allebei buiten mijn DHCP-scope.
 
-*Terug in Failover Cluster Manager → Storage → Disks. Toon Cluster Disk 2 (Disk Witness in Quorum, 1 GB) en SQLData (20 GB). Ga naar Roles → SQL Server (MSSQLSERVER) (Running, Owner Node server2).*
+*Terug in Failover Cluster Manager → Roles. Toon SQL Server (MSSQLSERVER) (Running, Owner Node server2).*
 
-> De schijven zijn Online en SQL draait op server 2.
+> Beide nodes zijn Up, de schijven zijn Online en SQL draait op server 2.
 
 ### 4. SQL Server (1:41)
 
 *In SSMS → Connect. Maak verbinding met SQLFCI.WS26-MVV.hogent via Windows Authentication. Toon je drie querytabbladen en druk per tab op F5.*
 
-> Hier verbind ik via SSMS met SQLFCI met mijn domeinaccount. Ook sa en hogent werken via SQL-authenticatie. De website gebruikt hogent. De query toont dat SQL nu op server 2 draait.
+> Hier verbind ik met SQLFCI via mijn domeinaccount. Ook sa en hogent werken via SQL-authenticatie. Mijn website gebruikt hogent. De query toont dat SQL op server 2 draait.
 
 *Wijs hogent_db aan onder Databases en open Tables. Toon dbo.AspNetUsers.*
 
@@ -100,7 +95,7 @@ Get-ClusterQuorum -Cluster SQLCL
 
 *Open https://intranet.WS26-MVV.hogent in Edge op de client. Toon de adresbalk en de aangemelde gebruiker.*
 
-> Op server 1 heb ik de Blazor-app van Orion als nieuwe IIS-site gezet en ingesteld om hogent_db via SQLFCI te gebruiken. Hier open ik de website via HTTPS.
+> De Blazor-app van Orion staat als nieuwe IIS-site op server 1. De connection string heb ik aangepast naar SQLFCI en hogent_db. Hier open ik de site via HTTPS.
 
 *Klik op het slotje → verbindingsbeveiliging → open het certificaat. Wijs intranet.WS26-MVV.hogent, WS26-MVV-CA en de geldigheid aan.*
 
@@ -112,7 +107,7 @@ Get-ClusterQuorum -Cluster SQLCL
 
 *Terug in Edge. Vernieuw de pagina en toon de beveiligingsstatus via het slotje.*
 
-> De client vertrouwt het certificaat en ik krijg geen waarschuwingen.
+> De CA wordt vertrouwd via het groepsbeleid uit deel 1. Ik krijg geen waarschuwingen op de client.
 
 ### 6. Failover
 
@@ -128,7 +123,7 @@ Get-ClusterQuorum -Cluster SQLCL
 vagrant halt server2
 ```
 
-*Hervat. Client → Nodes (server2 Down, server3 Up) → Roles (SQL Server Running op server3).*
+*Hervat zodra SQL op server3 Running is. Client → Nodes (server2 Down, server3 Up) → Roles (SQL Server Running op server3).*
 
 > Server 2 staat uit en SQL draait nu op server 3.
 
@@ -162,7 +157,7 @@ vagrant up server2 --no-provision
 vagrant halt server3
 ```
 
-*Pauzeer tijdens het wachten. Hervat en toon Nodes (server3 Down, server2 Up) en Roles (SQL Server Running op server2).*
+*Pauzeer tijdens het wachten. Hervat als SQL op server2 Running is. Toon Nodes (server3 Down, server2 Up) en Roles (SQL Server Running op server2).*
 
 > Server 3 staat nu uit en SQL draait terug op server 2.
 
@@ -178,7 +173,7 @@ vagrant halt server3
 
 *Toon nog even de werkende SQL-verbinding in SSMS.*
 
-> Bij de SQL-installatie gaf VirtualBox een netwerknaamfout. Door de driver voor gedeelde mappen tijdelijk te stoppen lukte het. Ook was poort 1433 geblokkeerd. Die heb ik via de firewall op beide nodes toegelaten voor mijn interne netwerk.
+> Bij de SQL-installatie kreeg ik een netwerknaamfout door de driver voor gedeelde mappen van VirtualBox. Door die tijdelijk te stoppen lukte de installatie. Ook moest ik poort 1433 op beide nodes toelaten in de firewall. Daarna werkte de verbinding.
 >
 > Dat was mijn demo van deel 2.
 
