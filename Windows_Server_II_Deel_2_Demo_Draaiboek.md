@@ -51,7 +51,7 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 *Keuze voor FCI en waarom.*
 
-> Ik heb gekozen voor FCI omdat server 2 en server 3 dezelfde gedeelde opslag gebruiken voor hun databank. Bij een Always On Availability Group zou iedere server een aparte kopie van de databank moeten hebben. Het leek mij handiger als die syncronisatie tussen 2 servers niet moet gebeuren.
+> Ik heb gekozen voor FCI omdat server 2 en server 3 dezelfde gedeelde opslag gebruiken voor hun databank. Bij een Always On Availability Group zou iedere server een aparte kopie van de databank moeten hebben. Het leek mij handiger als die syncronisatie tussen 2 databanken niet moet gebeuren.
 
 *Installatie en configuratie van het SQL-cluster.*
 
