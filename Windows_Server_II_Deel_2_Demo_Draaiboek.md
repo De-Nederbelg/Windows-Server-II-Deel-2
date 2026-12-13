@@ -19,7 +19,6 @@ Laat VirtualBox Manager en PowerShell open. Laat server1 en de client tijdens de
 
 - `cluadmin.msc` → **Connect to Cluster** → `SQLCL.WS26-MVV.hogent`. Controleer **Nodes** (beide Up) en **Storage → Disks** (beide Online). Zet indien nodig bij **Roles → SQL Server (MSSQLSERVER) → Move → Select Node** de SQL-rol op server2. Controleer bij de SQL-rol **Properties → Failover** of **Prevent failback** aanstaat.
 - `dnsmgmt.msc` → verbind met server1 → **Forward Lookup Zones → WS26-MVV.hogent**. Zet de A-records SQLCL (.50) en SQLFCI (.51) in beeld.
-- `dhcpmgmt.msc` → server3 → **IPv4 → Scope → Address Pool** (.100–.200).
 - `certsrv.msc` → rechtsklik **Certification Authority (Local) → Retarget Certification Authority → Another computer** → `server3.WS26-MVV.hogent` → **WS26-MVV-CA → Issued Certificates** → aanvraag 3.
 - Edge → https://intranet.WS26-MVV.hogent. Meld je aan met `demo@ws26-mvv.hogent`.
 
@@ -37,7 +36,7 @@ Gebruik bij deze labo-SQL-verbindingen de bestaande instelling **Trust server ce
 SELECT SERVERPROPERTY('ComputerNamePhysicalNetBIOS') AS ActieveNode;
 ```
 
-Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesbaar. Klap **Databases → hogent_db → Tables** open. Verbind na een uitval zo nodig opnieuw via **Query → Connection → Change Connection** met dezelfde servernaam en login. Rechtsklik op Databases → Refresh om de lijst te vernieuwen.
+Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesbaar. Klap **Databases → hogent_db → Tables** open. Verbind na een uitval zo nodig opnieuw via **Query → Connection → Change Connection** met dezelfde servernaam en login. Controleer daarna dat hogent_db nog geselecteerd is. Rechtsklik op Databases → Refresh om de lijst te vernieuwen.
 
 **Panopto.** Neem in Panopto het scherm op waarop je de host en client toont, met microfoon en webcam. Hou wachtwoorden uit beeld. Lees het draaiboek op je gsm of tweede scherm. Pauzeer alleen tijdens het wachten op opstarten, afsluiten of de overname. Hervat vóór je het resultaat toont. Oefen één keer met de timer. Richttijd **5:40**, maximaal **6:00**.
 
@@ -63,7 +62,7 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 > Voor quorum heb ik een meerderheid nodig. De twee nodes en de witness hebben hier elk één stem. Valt een node uit, dan blijven er twee van de drie stemmen over.
 
-*Ga naar Storage → Disks. Toon Cluster Disk 2 (Disk Witness in Quorum, 1 GB) en SQLData (20 GB), beide Online.*
+*Ga naar Storage → Disks. Wijs bij Cluster Disk 2 **Disk Witness in Quorum** aan onder Assigned To. Toon dat beide schijven Online zijn.*
 
 > Hier gebruik ik de schijf van één gigabyte als witness.
 
@@ -73,9 +72,9 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 > Hier in Failover Cluster Manager staan beide nodes op Up.
 
-*DNS Manager → wijs SQLCL (192.168.26.50) en SQLFCI (192.168.26.51) aan. DHCP → Address Pool (192.168.26.100–192.168.26.200).*
+*DNS Manager → wijs de A-records SQLCL (192.168.26.50) en SQLFCI (192.168.26.51) en hun IP-adressen aan.*
 
-> Hier zie je de vaste IP-adressen van SQLCL en SQLFCI. Die liggen allebei buiten mijn DHCP-scope.
+> Hier zie je de DNS-records van mijn cluster. Beide hebben een vast IP-adres buiten mijn DHCP-scope, die van .100 tot .200 loopt.
 
 *Terug in Failover Cluster Manager → Roles. Toon SQL Server (MSSQLSERVER) (Running, Owner Node server2).*
 
@@ -105,7 +104,7 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 > Hier bij Issued Certificates staat hetzelfde certificaat.
 
-*Terug in Edge. Vernieuw de pagina en toon de beveiligingsstatus via het slotje.*
+*Ga kort terug naar Edge en wijs de beveiligingsstatus aan.*
 
 > De CA wordt vertrouwd via het groepsbeleid uit deel 1. Ik krijg geen waarschuwingen op de client.
 
@@ -127,7 +126,7 @@ vagrant halt server2
 
 > Server 2 staat uit en SQL draait nu op server 3.
 
-*SSMS. Maak opnieuw verbinding via SQLFCI en voer met je domeinaccount, sa en hogent de query opnieuw uit (F5 per tabblad). Refresh Databases en toon hogent_db en dbo.AspNetUsers.*
+*SSMS. Maak opnieuw verbinding via SQLFCI en voer met je domeinaccount, sa en hogent de query opnieuw uit (F5 per tabblad). Refresh Databases en wijs hogent_db aan.*
 
 > Mijn drie logins werken nog via SQLFCI. De query geeft server 3 terug en mijn databank staat er nog.
 
@@ -161,7 +160,7 @@ vagrant halt server3
 
 > Server 3 staat nu uit en SQL draait terug op server 2.
 
-*SSMS. Maak opnieuw verbinding via SQLFCI en voer met je domeinaccount, sa en hogent de query opnieuw uit (F5 per tabblad). Refresh Databases en toon hogent_db en dbo.AspNetUsers.*
+*SSMS. Maak opnieuw verbinding via SQLFCI en voer met je domeinaccount, sa en hogent de query opnieuw uit (F5 per tabblad). Refresh Databases en wijs hogent_db aan.*
 
 > Ook nu werken de drie logins. De query geeft server 2 terug en mijn databank staat er nog.
 
@@ -171,7 +170,7 @@ vagrant halt server3
 
 ### 7. Varia (5:18–5:40)
 
-*Toon nog even de werkende SQL-verbinding in SSMS.*
+*Laat de werkende website met je ingelogde account in beeld staan.*
 
 > Bij de SQL-installatie kreeg ik een netwerknaamfout door de driver voor gedeelde mappen van VirtualBox. Door die tijdelijk te stoppen lukte de installatie. Ook moest ik poort 1433 op beide nodes toelaten in de firewall. Daarna werkte de verbinding.
 >
