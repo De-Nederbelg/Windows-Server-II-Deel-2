@@ -1,140 +1,191 @@
-# Windows Server II – Deel 2: demo-draaiboek
+# Demo Windows Server II – Deel 2
 
-**Matthew van Vught · 3B2 · 2026–2027**  
-**Doel: maximaal 6 minuten opgenomen tijd. Richtduur: 5:35, met 25 seconden reserve.**  
-Deadline: zondag 13 december 2026 om 15.00 uur.
+## Klaarzetten vóór de opname
 
-Dit is een spiekbriefje voor je eigen opname. De technische opstelling en beide uitvaltests zijn al geslaagd; de opname moet het resultaat zichtbaar bewijzen.
-
-## Voor je begint (niet opnemen)
-
-Controleer eerst `vagrant status`. Start de bestaande VM's die uitstaan vanaf de host, in de scripts-map. Wacht steeds op de vorige VM.
+**Host.** Open PowerShell. Start alleen VM's die nog uitstaan en wacht telkens tot de vorige klaar is.
 
 ```powershell
+Set-Location 'D:\Hogent-Applied-information-technology\Windows-Server-II-Opdracht-Deel-2\scripts'
+vagrant status
 vagrant up server1 --no-provision
 vagrant up server2 --no-provision
 vagrant up server3 --no-provision
 vagrant up client --no-provision
 ```
 
-- [ ] Beide clusternodes staan Up; SQL-rol Running op server2. Verplaats de rol naar server2 indien nodig. Prevent failback blijft aan.
-- [ ] Witness en SQLData staan Online. Server1 en de client blijven tijdens beide uitvaltests aan.
-- [ ] Open op de client: Failover Cluster Manager, DNS Manager (zone WS26-MVV.hogent op server1), SSMS, Edge en de Certification Authority-console op server3 (Issued Certificates, aanvraag 3).
-- [ ] SSMS: zorg voor drie verbindingen via **SQLFCI.WS26-MVV.hogent**: Windows Authentication, SQL Server Authentication als sa en als hogent. Gebruik de query hieronder. Voor dit labo is Trust server certificate in SSMS aangevinkt; de HTTPS-website moet juist zonder uitzondering vertrouwd zijn.
-- [ ] Edge: open **https://intranet.WS26-MVV.hogent**. Het testaccount demo@ws26-mvv.hogent bestaat al. Houd de wachtwoorden buiten beeld.
-- [ ] Host PowerShell staat klaar in de scripts-map. Panopto neemt het scherm met de host en client-VM op; gebruik microfoon en webcam. Pauzeer tijdens het wachten op booten, afsluiten en failover, maar toon de opdracht vóór de pauze en het resultaat erna.
+Laat VirtualBox Manager en PowerShell open. Laat server1 en de client tijdens de tests aan.
 
-## Query voor SSMS
+**Client.** Meld je aan als `WS26-MVV\Administrator`. Zet deze vensters vooraf klaar (Win + R).
 
-Op elk van de drie verbindingen kun je dezelfde query uitvoeren. Na een failover eventueel de queryverbinding opnieuw verbinden met dezelfde virtuele SQL-naam. Gebruik niet de fysieke servernaam als SQL-adres.
+- `cluadmin.msc` → **Connect to Cluster** → `SQLCL.WS26-MVV.hogent`. Controleer **Nodes** (beide Up) en **Storage → Disks** (beide Online). Zet indien nodig bij **Roles → SQL Server (MSSQLSERVER) → Move → Select Node** de SQL-rol op server2. Controleer bij de SQL-rol **Properties → Failover** of **Prevent failback** aanstaat.
+- Windows PowerShell als administrator → test `Get-ClusterQuorum -Cluster SQLCL` en zet het commando klaar.
+- `dnsmgmt.msc` → verbind met server1 → **Forward Lookup Zones → WS26-MVV.hogent**. Zet de A-records SQLCL (.50) en SQLFCI (.51) in beeld.
+- `dhcpmgmt.msc` → server3 → **IPv4 → Scope → Address Pool** (.100–.200).
+- `certsrv.msc` → rechtsklik **Certification Authority (Local) → Retarget Certification Authority → Another computer** → `server3.WS26-MVV.hogent` → **WS26-MVV-CA → Issued Certificates** → aanvraag 3.
+- Edge → https://intranet.WS26-MVV.hogent. Meld je aan met `demo@ws26-mvv.hogent`.
+
+**SSMS op de client.** Maak drie verbindingen met `SQLFCI.WS26-MVV.hogent`.
+
+| Authenticatie | Login |
+| --- | --- |
+| Windows Authentication | `WS26-MVV\Administrator` |
+| SQL Server Authentication | `sa` |
+| SQL Server Authentication | `hogent` |
+
+Gebruik bij deze labo-SQL-verbindingen de bestaande instelling **Trust server certificate** (SSMS). Rechtsklik in Object Explorer per verbinding → **New Query**. Kies bovenaan `hogent_db` en zet in elk tabblad dezelfde query klaar.
 
 ```sql
-USE [hogent_db];
-
-SELECT SERVERPROPERTY('MachineName') AS Clusternaam,
-       SERVERPROPERTY('ComputerNamePhysicalNetBIOS') AS ActieveNode,
-       ORIGINAL_LOGIN() AS IngelogdAls,
-       DB_NAME() AS Databank;
-
-SELECT name, physical_name
-FROM sys.database_files;
-
-SELECT Email, EmailConfirmed
-FROM dbo.AspNetUsers;
+SELECT SERVERPROPERTY('ComputerNamePhysicalNetBIOS') AS ActieveNode;
 ```
 
-Verwacht: SQLFCI, SERVER2 of SERVER3, de juiste login, hogent_db, data- en logbestand op S: en dezelfde demo-gebruiker met EmailConfirmed = 1. Vergroot desnoods de kolom physical_name zodat S: duidelijk zichtbaar is.
+Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesbaar. Klap **Databases → hogent_db → Tables** open. Verbind na een uitval zo nodig opnieuw via **Query → Connection → Change Connection** met dezelfde servernaam en login. Rechtsklik op Databases → Refresh om de lijst te vernieuwen.
 
-## Opname – volgorde en spreektekst
+**Panopto.** Neem in Panopto het scherm op waarop je de host en client toont, met microfoon en webcam. Hou wachtwoorden uit beeld. Lees het draaiboek op je gsm of tweede scherm. Pauzeer alleen tijdens het wachten op opstarten, afsluiten of de overname. Hervat vóór je het resultaat toont. Oefen één keer met de timer. Richttijd **5:40**, maximaal **6:00**.
 
-De tijden hieronder zijn **opgenomen tijd**, dus zonder de wachttijd tijdens Panopto-pauzes.
+## Opname – volgorde van de Excel-checklist
 
-### 0:00–0:35 | Architectuur
+### 1. Introductie (0:00)
 
-**Toon:** Failover Cluster Manager, server2 en server3, en de SQL Server-rol.
+*Toon de vier VM's in VirtualBox Manager.*
 
-> Ik heb voor een Failover Cluster Instance gekozen in plaats van een Always On Availability Group. Bij FCI draait één SQL-instantie op een van twee mogelijke nodes met gedeelde iSCSI-opslag, in plaats van afzonderlijke kopieën van de databank. De applicatie en SSMS gebruiken dezelfde clusternaam, SQLFCI. Ik heb Failover Clustering en SQL Server 2025 op server2 en server3 geïnstalleerd, eerst de FCI en daarna de tweede node toegevoegd.
+> Dit is de demo van Matthew van Vught voor deel 2. Vanop de client surf ik naar mijn IIS-website op server 1. Via SQLFCI verbindt die met server 2 of 3. Beide nodes gebruiken de iSCSI-opslag op server 1.
+>
+> Ik koos voor een Failover Cluster Instance omdat de hele SQL-instantie overgaat, inclusief de logins. Bij een gewone Always On Availability Group heb je aparte kopieën van de databank.
+>
+> Ik installeerde Failover Clustering op beide nodes en maakte SQLCL aan. Met de SQL Server 2025 Evaluation-ISO installeerde ik via PowerShell de FCI op server 2. Daarna voegde ik server 3 toe via AddNode.
 
-### 0:35–1:15 | Quorum, cluster en DNS
+### 2. Quorum/witness (0:43)
 
-**Toon:** Nodes beide Up; Roles: SQL Server Running, owner server2; Storage > Disks: Witness (1 GB) als Disk Witness in Quorum, SQLData (20 GB). In DNS Manager: records SQLCL en SQLFCI.
+*Ga naar PowerShell op de client.*
 
-> Voor quorum gebruiken we de stemmen van de nodes en een disk witness. Zo kan het cluster bij uitval van één node een meerderheid behouden; quorum voorkomt dat afzonderlijke delen van het cluster dezelfde rol beheren. De gedeelde SQLData-schijf staat op S:. SQLCL heeft adres 192.168.26.50 voor clusterbeheer en SQLFCI heeft 192.168.26.51 voor SQL. Beide adressen liggen buiten mijn DHCP-scope van .100 tot .200.
+> Quorum bepaalt of mijn cluster verder mag werken. Met beide nodes en de witness heb ik hier drie stemmen. Twee zijn voldoende. Bij uitval kan de andere node met de witness verder. Zo vermijden we dat de nodes apart verderwerken.
 
-### 1:15–1:55 | SQL en gebruikers
+*Voer uit en wijs bij de uitvoer de witness Cluster Disk 2 aan.*
 
-**Toon:** SSMS, verbonden met SQLFCI.WS26-MVV.hogent. Voer de query uit bij Windows Authentication, sa en hogent. Toon ook hogent_db onder Databases.
+```powershell
+Get-ClusterQuorum -Cluster SQLCL
+```
 
-> Ik verbind met de virtuele SQL-naam, niet rechtstreeks met server2. De domeinlogin, de SQL-beheerlogin sa en de aparte app-login hogent werken. Hier staat SERVER2 als actieve node. De databank en het logbestand staan op de gedeelde S:-schijf, en mijn testaccount zit in AspNetUsers.
+> Hier zie je welke schijf ik als witness gebruik.
 
-### 1:55–2:30 | IIS en HTTPS
+### 3. Windows Failover Cluster (1:05)
 
-**Toon:** Edge met de HTTPS-URL, de werkende Blazor-app en het ingelogde account. Open het browsercertificaat (naam, uitgever). Schakel naar Certification Authority op de client; toon Issued Certificates, aanvraag 3, Web Server.
+*Open Failover Cluster Manager op de client → Nodes.*
 
-> De Blazor-app draait op IIS op server1 en gebruikt de SQL-cluster. Het HTTPS-certificaat is uitgegeven door mijn eigen domein-CA WS26-MVV-CA. Hier zie je het certificaat ook op de CA; de client vertrouwt het zonder waarschuwingen.
+> Hier in Failover Cluster Manager op de client staan beide nodes op Up.
 
-### 2:30–3:35 | Uitvaltest 1: server2
+*DNS Manager → wijs SQLCL en SQLFCI aan. DHCP → Address Pool.*
 
-**Toon op de host:**
+> Mijn Windows-cluster SQLCL heeft 192.168.26.50 als vast IP. SQLFCI heeft 192.168.26.51. Beide liggen buiten mijn DHCP-scope, die begint bij 192.168.26.100.
+
+*Terug in Failover Cluster Manager → Storage → Disks. Toon Cluster Disk 2, Disk Witness in Quorum, en SQLData. Ga naar Roles → SQL Server (MSSQLSERVER) (Running, Owner Node server2).*
+
+> Beide schijven zijn Online. De witness is één gigabyte en de SQL-schijf is twintig gigabyte. Hier zie je dat de SQL-rol draait op server 2.
+
+### 4. SQL Server (1:41)
+
+*In SSMS → Connect. Maak verbinding met SQLFCI.WS26-MVV.hogent via Windows Authentication. Toon je drie querytabbladen en druk per tab op F5.*
+
+> Hier verbind ik via SQLFCI. Ik gebruik Windows- en SQL-authenticatie. Dat lukt met mijn domeinaccount, sa en hogent, de SQL-login van de webapp. Deze query toont welke server antwoordt. Nu is dat server 2.
+
+*Wijs hogent_db aan onder Databases en open Tables. Toon dbo.AspNetUsers.*
+
+> Hier zie je hogent_db met de gebruikerstabel. Bij FCI staat de databank op de gedeelde schijf, nu bereikbaar via server 2.
+
+### 5. IIS (2:12)
+
+*Open https://intranet.WS26-MVV.hogent in Edge op de client. Toon de adresbalk.*
+
+> De Blazor-app van Orion draait als nieuwe IIS-site op server 1. Ik paste de connection string aan naar SQLFCI en hogent_db. Hier open ik de site via HTTPS.
+
+*Klik op het slotje → verbindingsbeveiliging → open het certificaat. Wijs naam, uitgever en geldigheid aan.*
+
+> De naam klopt met mijn adresbalk en het certificaat komt van WS26-MVV-CA. Het is geldig tot december 2028.
+
+*Ga op de client naar de CA-console van server3 → Issued Certificates → dubbelklik aanvraag 3.*
+
+> Hier op mijn CA zie je hetzelfde certificaat.
+
+*Terug in Edge. Vernieuw de pagina en toon de beveiligingsstatus via het slotje.*
+
+> De client vertrouwt het certificaat. Ik krijg geen waarschuwingen.
+
+### 6. Failover
+
+#### 2:47 – Server2 uitschakelen
+
+*Failover Cluster Manager → Nodes (beide Up) → Roles (SQL Server Running op server2).*
+
+> Beide nodes staan op Up en SQL draait op server 2. Die zet ik nu uit.
+
+*Host PowerShell. Toon het commando en pauzeer tijdens de wachttijd.*
 
 ```powershell
 vagrant halt server2
 ```
 
-Pauzeer tijdens het wachten. Hervat zodra SQL Running is op server3.
+*Hervat. Client → Nodes (server2 Down, server3 Up) → Roles (SQL Server Running op server3).*
 
-**Toon:** Nodes: server2 Down, server3 Up. Roles: SQL op server3. SSMS opnieuw verbinden via SQLFCI en de query uitvoeren als domeinbeheerder, sa en hogent. Log uit en opnieuw in op de HTTPS-app met het bestaande demoaccount.
+> Server 2 is weggevallen en server 3 heeft overgenomen.
 
-> Server2 is nu echt uitgeschakeld. SQL is automatisch overgenomen door server3. Ik gebruik nog steeds dezelfde SQL-naam en dezelfde logins. De databank en het testaccount zijn intact. Ook opnieuw inloggen op de webapp werkt.
+*SSMS. Verbind zo nodig elk tabblad opnieuw via SQLFCI met je domeinaccount, sa en hogent. F5 per tabblad. Refresh Databases en toon hogent_db en dbo.AspNetUsers.*
 
-### 3:35–3:55 | Server2 terug opstarten
+> Via dezelfde clusternaam kan ik met alle drie de logins verbinden. Nu krijg ik SERVER3 terug en mijn databank staat er nog.
 
-**Toon op de host:**
+*Edge. Log uit en opnieuw in met hetzelfde demoaccount. Wijs het mailadres aan.*
+
+> Ook op de website kan ik gewoon opnieuw inloggen.
+
+#### 3:50 – Server2 opnieuw opstarten
+
+*Host PowerShell. Toon het commando en pauzeer tijdens het opstarten.*
 
 ```powershell
 vagrant up server2 --no-provision
 ```
 
-Pauzeer tijdens het wachten; hervat wanneer beide nodes Up zijn.
+*Hervat zodra beide nodes Up zijn. Toon Nodes en vervolgens Roles (SQL Server Running op server3).*
 
-**Toon:** Beide nodes Up; SQL blijft Running op server3.
+> Beide nodes staan terug op Up. SQL draait nog op server 3, omdat Prevent failback aanstaat.
 
-> Server2 is terug beschikbaar. De SQL-rol blijft op server3 omdat automatische failback uitstaat.
+#### 4:13 – Server3 uitschakelen
 
-### 3:55–5:00 | Uitvaltest 2: server3
+*Host PowerShell. Sluit server3 pas af als beide nodes Up zijn en SQL op server3 draait.*
 
-**Toon op de host:**
+> Nu zet ik de andere actieve node uit.
 
 ```powershell
 vagrant halt server3
 ```
 
-Pauzeer tijdens het wachten; hervat wanneer SQL Running is op server2.
+*Pauzeer tijdens het wachten. Hervat en toon Nodes (server3 Down, server2 Up) en Roles (SQL Server Running op server2).*
 
-**Toon:** Nodes: server3 Down, server2 Up. Roles: SQL op server2. SSMS opnieuw verbinden en dezelfde query uitvoeren (in elk geval één login en hogent; toon ook de andere login als de tijd het toelaat). Log op de HTTPS-app uit en opnieuw in.
+> Nu heeft server 2 terug overgenomen.
 
-> Nu is server3 uitgeschakeld. Server2 heeft de SQL-rol opnieuw overgenomen. Dezelfde databank en het bestaande account zijn nog altijd bereikbaar, en de website werkt ook in deze situatie.
+*SSMS. Verbind zo nodig elk tabblad opnieuw via SQLFCI met je domeinaccount, sa en hogent. F5 per tabblad. Refresh Databases en toon hogent_db en dbo.AspNetUsers.*
 
-### 5:00–5:35 | Probleem en oplossing, afronden
+> Ook nu werken mijn drie logins. SERVER2 is terug actief en de databank is er nog.
 
-> Tijdens SQL Setup gaf VirtualBox Shared Folders een fout bij de controle van de SQL-clusternaam. Ik heb VBoxSF tijdelijk gestopt zodat de installatie lukte. Die driver is daarna opnieuw gestart. Beide SQL-nodes hebben ook een beperkte firewallregel voor TCP 1433 op het virtuele SQL-adres. Beide uitvaltests zijn nu geslaagd.
+*Edge. Log uit en opnieuw in met hetzelfde demoaccount. Toon HTTPS en je mailadres.*
 
-Herstel desgewenst nog tijdens de opname; pauzeer terwijl server3 boot:
+> Ik kan nog altijd met hetzelfde account inloggen op de website.
+
+### 7. Varia (5:18–5:40)
+
+*Toon nog even de werkende SQL-verbinding in SSMS.*
+
+> SQL Setup gaf een netwerknaamfout door VirtualBox Shared Folders. Na het tijdelijk stoppen van VBoxSF lukte de installatie. Ook was TCP 1433 geblokkeerd. Na een firewallregel op beide nodes voor mijn interne netwerk werkte SQL.
+>
+> Dat was mijn demo van deel 2.
+
+## Na de opname
+
+Start server3 terug op en controleer beide nodes en de SQL-rol.
 
 ```powershell
 vagrant up server3 --no-provision
 ```
 
-Toon beide nodes Up. Stop de opname vóór 6:00. Als de tijd te kort wordt, herstel server3 na de opname.
+Kijk de video terug. Controleer de leesbaarheid, je uitleg, de volgorde en de limiet van 6 minuten.
 
-## Indienen
-
-- [ ] Controleer dat de opgenomen video korter is dan 6 minuten, met duidelijke beelden, webcam en verstaanbare uitleg. Een goede, gestructureerde opname hoeft niet elk installatiecommando opnieuw uit te voeren.
-- [ ] Controleer alle criteria op het werkblad **Demo deel 2** van checklist-demo.xlsx.
-- [ ] Deel de Panopto-video met beide lectoren: jeroen.courtens@hogent.be en pieterjan.maenhaut@hogent.be.
-- [ ] Controleer dat zij toegang hebben.
-- [ ] Plaats de opnamelink in de opdrachtmodule op Orion vóór zondag 13/12/2026 om 15.00 uur.
-
-## Belangrijk
-
-Geen snapshots terugzetten, geen provisioning opnieuw uitvoeren en geen `--force` gebruiken. Laat server1 altijd aan tijdens de uitvaltests. Laat bij het afronden beide nodes opnieuw Up komen. Als iets onverwacht faalt, herstel eerst de uitgeschakelde node en los het probleem op voor je de volgende node uitschakelt.
+Deel de Panopto-video met `jeroen.courtens@hogent.be` en `pieterjan.maenhaut@hogent.be`. Controleer hun toegang en dien de link in als tekst via de opdrachtenmodule van Orion. **Deadline zondag 13 december 2026 om 15.00 uur.**
