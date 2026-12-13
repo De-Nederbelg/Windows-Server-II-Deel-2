@@ -47,11 +47,11 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 *Toon de vier VM's in VirtualBox Manager en wijs de servers aan.*
 
-> Dit is de demo van Matthew van Vught voor deel 2. Op server 1 draait IIS en daar staat de gedeelde opslag. Server 2 en 3 vormen het SQL-cluster. De website en SSMS op de client gebruiken SQLFCI.
+> Dit is de demo van Matthew van Vught voor deel 2. Op server 1 draait IIS en daar staat de gedeelde opslag. Server 2 en 3 vormen het SQL-cluster. De website en SSMS op de client gebruiken SQL Server Failover Cluster Instance.
 
 *Keuze voor FCI en waarom.*
 
-> Ik heb gekozen voor FCI omdat server 2 en server 3 dezelfde gedeelde opslag gebruiken voor hun databank. Bij een Always On Availability Group zou iedere server een aparte kopie van de databank hebben.
+> Ik heb gekozen voor FCI omdat server 2 en server 3 dezelfde gedeelde opslag gebruiken voor hun databank. Bij een Always On Availability Group zou iedere server een aparte kopie van de databank moeten hebben. Het leek mij handiger als die syncronisatie tussen 2 servers niet moet gebeuren.
 
 *Installatie en configuratie van het SQL-cluster.*
 
