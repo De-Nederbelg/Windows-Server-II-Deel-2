@@ -55,7 +55,7 @@ Test F5 in alle drie tabs (SERVER2). Hou de login, databank en resultaten leesba
 
 *Installatie en configuratie van het SQL-cluster.*
 
-> De opslag is gedeeld via iSCSI. Op beide nodes is Failover Clustering geïnstalleerd en het cluster heet SQLCL. De FCI is op server 2 geïnstalleerd met de ISO van SQL Server 2025 Evaluation. Server 3 is toegevoegd via AddNode.
+> De opslag is gedeeld via iSCSI (eye-scuzzy). Op beide nodes is Failover Clustering geïnstalleerd en het cluster heet SQLCL. De FCI is op server 2 geïnstalleerd met de sql server ISO en dan is Server 3 is toegevoegd via AddNode.
 
 ### 2. Quorum/witness (0:48)
 
